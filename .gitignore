@@ -5,3 +5,4 @@ data/
 *.test
 coverage.out
 .DS_Store
+bench-out/

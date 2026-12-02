@@ -11,7 +11,9 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 
 	railv1 "github.com/prithvihouse/rail/api/gen/rail/v1"
 )
@@ -60,7 +62,7 @@ func (r *railClient) Publish(ctx context.Context, p []byte) error {
 func (r *railClient) Consume(ctx context.Context, _ int) ([][]byte, func(context.Context) error, error) {
 	resp, err := r.c.Consume(ctx, &railv1.ConsumeRequest{Topic: benchTopic, Group: benchGroup, MaxMessages: 100, LeaseMs: 30_000})
 	if err != nil {
-		if strings.Contains(err.Error(), "NotFound") { // nothing published yet
+		if status.Code(err) == codes.NotFound { // nothing published yet
 			time.Sleep(time.Millisecond)
 			return nil, noAck, nil
 		}

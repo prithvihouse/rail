@@ -62,6 +62,21 @@ crashtest:
 	go build -o bin/crashtest ./cmd/crashtest
 	bin/crashtest -raild bin/raild-fp -iter $(ITER) -seed $(SEED) -fsync $(FSYNC)
 
+# Standard benchmark set: Rail {always,batch,never} and Redis Streams
+# {AOF appendfsync always, everysec, persistence off}, producers {1,16,64} x
+# payload {128 B, 1 KiB}, 5 s warm-up, 30 s runs, 5 reps (median), then the
+# recovery experiment. Takes about two hours. Raw runs go to bench-out/.
+BENCH_FLAGS ?=
+bench:
+	go build -o bin/raild ./cmd/raild
+	go build -o bin/bench ./cmd/bench
+	$(COMPOSE) up -d --wait redis
+	$(COMPOSE) stop raild prometheus  # keep other load off the machine
+	mkdir -p bench-out
+	bin/bench -target rail -raild bin/raild -out bench-out/raw.jsonl $(BENCH_FLAGS) | tee bench-out/rail.md
+	bin/bench -target redis -durability aof-always,aof-everysec,off -out bench-out/raw.jsonl $(BENCH_FLAGS) | tee bench-out/redis.md
+	bin/bench -mode recovery | tee bench-out/recovery.md
+
 COMPOSE := docker compose -f deploy/docker-compose.yml
 LEDGER_DB ?= postgres://rail:rail@127.0.0.1:55432/ledger?sslmode=disable
 DEMO_ADDR ?= 127.0.0.1:17070
