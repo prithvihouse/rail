@@ -75,3 +75,40 @@ once failed, the log never advances `durableEnd` again.
 Reads parse and verify each record. It costs a CRC32-C pass per read (fast,
 hardware-accelerated) and turns silent media corruption into an error
 instead of a corrupted payload handed to a consumer.
+
+## D9. Metric names carry a `rail_` prefix
+
+The spec lists `published_total`, `fsync_duration` and so on. They are
+exported as `rail_published_total`, `rail_fsync_duration_seconds`, etc.
+A namespace prefix is the Prometheus convention and avoids clashing with
+other exporters scraped by the same Prometheus. Durations are in seconds,
+also by convention.
+
+## D10. Internal (DLQ) topics do not count toward the topic limit
+
+If creating a DLQ topic could fail with `ResourceExhausted`, a poison message
+would be stuck in its source group forever. DLQ topics are already bounded:
+at most `topics × groups per topic` of them.
+
+## D11. An oversized payload is `ResourceExhausted`, not `InvalidArgument`
+
+The spec lists the max payload as a limit, and every publish-side limit
+returns `ResourceExhausted`. The size is also configurable (`-max-payload`),
+which makes it a limit rather than a format rule.
+
+## D12. Shutdown order
+
+1. `BeginShutdown`: every new RPC gets `Unavailable`.
+2. `grpc.GracefulStop` runs in the background (stops accepting connections,
+   waits for running RPCs).
+3. `Broker.Close(ctx)`: closes every log in parallel. Each close does a
+   final flush, so every waiting publisher is resolved with success or an
+   error. If the deadline passes first, the log is marked failed and the
+   remaining waiters get `Unavailable`.
+4. Checkpoints are persisted, files closed, the data-dir lock released.
+5. If RPCs are still running at the deadline, `grpc.Stop` cuts them off.
+
+## D13. `Read` and `Consume` with `max_messages = 0` mean "the maximum"
+
+Zero is the protobuf default, so a client that forgets the field still gets
+a useful answer (up to 100 messages) rather than an empty one.

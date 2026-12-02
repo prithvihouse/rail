@@ -18,3 +18,14 @@ Cleanups run in reverse order, so the fake fsync is released before `Close`
 runs, and a broken implementation now fails in milliseconds. The regression
 check is the mutation itself: with the bug re-introduced, the test fails
 with "Append returned before fsync finished".
+
+## B2. Second `Broker.Close` panicked
+
+**Symptom:** the first broker test that closed a broker explicitly and then
+again from `t.Cleanup` panicked with "close of closed channel".
+
+**Cause:** `Close` closed the checkpoint worker's stop channel every time it
+was called.
+
+**Fix:** `Close` runs its body once (`sync.Once`) and later calls return
+the first result. Regression test: `TestCloseTwice`.
