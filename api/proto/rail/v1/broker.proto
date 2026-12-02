@@ -1,0 +1,129 @@
+syntax = "proto3";
+
+package rail.v1;
+
+option go_package = "github.com/prithvihouse/rail/api/gen/rail/v1;railv1";
+
+// Broker is Rail's public API. Delivery is at-least-once.
+service Broker {
+  // Publish appends payload to topic (created on first publish). Under a safe
+  // fsync policy the response is sent only after the record is synced.
+  rpc Publish(PublishRequest) returns (PublishResponse);
+  // Read returns raw records starting at from_offset, ignoring consumer groups.
+  rpc Read(ReadRequest) returns (ReadResponse);
+  // Consume leases up to max_messages to a consumer of group.
+  rpc Consume(ConsumeRequest) returns (ConsumeResponse);
+  // Ack marks leased messages as done.
+  rpc Ack(AckRequest) returns (AckResponse);
+  // Nack expires leases immediately so the messages are redelivered.
+  rpc Nack(NackRequest) returns (NackResponse);
+  // Stats reports per-topic and per-group state.
+  rpc Stats(StatsRequest) returns (StatsResponse);
+}
+
+message PublishRequest {
+  string topic = 1;
+  bytes payload = 2;
+}
+
+message PublishResponse {
+  uint64 offset = 1;
+}
+
+message ReadRequest {
+  string topic = 1;
+  uint64 from_offset = 2;
+  uint32 max_messages = 3;
+}
+
+message Record {
+  uint64 offset = 1;
+  int64 timestamp_unix_nano = 2;
+  bytes payload = 3;
+}
+
+message ReadResponse {
+  repeated Record records = 1;
+}
+
+message ConsumeRequest {
+  string topic = 1;
+  string group = 2;
+  uint32 max_messages = 3;
+  // 0 means the server default (30s).
+  uint32 lease_ms = 4;
+}
+
+message Message {
+  uint64 offset = 1;
+  int64 timestamp_unix_nano = 2;
+  uint32 attempt = 3;
+  string receipt_handle = 4;
+  bytes payload = 5;
+}
+
+message ConsumeResponse {
+  repeated Message messages = 1;
+}
+
+enum HandleResult {
+  HANDLE_RESULT_UNSPECIFIED = 0;
+  HANDLE_RESULT_OK = 1;
+  HANDLE_RESULT_EXPIRED = 2;
+  HANDLE_RESULT_UNKNOWN = 3;
+}
+
+message AckRequest {
+  string topic = 1;
+  string group = 2;
+  repeated string receipt_handles = 3;
+}
+
+message AckResponse {
+  // One result per receipt handle, in request order.
+  repeated HandleResult results = 1;
+}
+
+message NackRequest {
+  string topic = 1;
+  string group = 2;
+  repeated string receipt_handles = 3;
+}
+
+message NackResponse {
+  repeated HandleResult results = 1;
+}
+
+message StatsRequest {}
+
+message GroupStats {
+  string name = 1;
+  uint64 committed = 2;
+  uint64 persisted_committed = 3;
+  uint32 in_flight = 4;
+  // Messages below durable_end that are not done yet.
+  uint64 depth = 5;
+  uint64 next = 6;
+}
+
+message TopicStats {
+  string name = 1;
+  uint64 durable_end = 2;
+  bool failed = 3;
+  repeated GroupStats groups = 4;
+}
+
+message StatsResponse {
+  repeated TopicStats topics = 1;
+}
+
+// DeadLetter is the envelope stored in __dlq.<topic>~<group> topics.
+message DeadLetter {
+  // Stable ID "<topic>/<group>/<offset>" for deduplication.
+  string id = 1;
+  string source_topic = 2;
+  string group = 3;
+  uint64 source_offset = 4;
+  uint32 attempts = 5;
+  bytes payload = 6;
+}
