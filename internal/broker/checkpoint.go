@@ -153,3 +153,18 @@ func (b *Broker) checkpointGroup(t *topic, g *group, end uint64) error {
 	g.mu.Unlock()
 	return nil
 }
+
+// ReadCheckpoint returns the committed offset stored in a checkpoint file.
+// The crash-test harness uses it to compare disk state with what a
+// restarted broker reports.
+func ReadCheckpoint(path string) (uint64, error) {
+	buf, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	c, err := decodeCheckpoint(buf)
+	if err != nil {
+		return 0, fmt.Errorf("malformed checkpoint %s: %w", path, err)
+	}
+	return c, nil
+}

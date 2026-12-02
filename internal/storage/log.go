@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/prithvihouse/rail/internal/failpoint"
 )
 
 // Policy says when appended records are fsynced.
@@ -184,7 +186,7 @@ func (l *Log) Append(ctx context.Context, payload []byte) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	failpointAfterAppend()
+	failpoint.Inject("after_append_before_sync")
 	switch l.opts.Policy {
 	case Never:
 		return off, nil
@@ -285,7 +287,7 @@ func (l *Log) flush() {
 		// A write failed while we synced; the file state is unknown.
 		return
 	}
-	failpointAfterSync()
+	failpoint.Inject("after_sync_before_response")
 	l.opts.Hooks.BatchSize(l.opts.Name, int(batch))
 	l.durableEnd = boundary
 	l.wakeLocked()
