@@ -52,6 +52,7 @@ func parseFlags(args []string) (server.Config, error) {
 	fs.StringVar(&cfg.Broker.DataDir, "data", "data", "data directory")
 	fs.StringVar(&cfg.Addr, "addr", server.DefaultAddr, "gRPC listen address (keep it on loopback: no auth or TLS)")
 	fs.StringVar(&cfg.MetricsAddr, "metrics-addr", server.DefaultMetricsAddr, "Prometheus /metrics address (empty disables)")
+	fs.BoolVar(&cfg.Pprof, "pprof", false, "serve /debug/pprof/ on the metrics address (profiling only)")
 	fs.StringVar(&policy, "fsync", "always", "fsync policy: always, batch, or never (unsafe)")
 	fs.DurationVar(&cfg.Broker.BatchInterval, "batch-interval", 5*time.Millisecond, "group-commit interval (fsync=batch)")
 	fs.IntVar(&cfg.Broker.BatchSize, "batch-size", 256, "fsync as soon as this many records wait (fsync=batch)")

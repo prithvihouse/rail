@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/pprof"
 	"time"
 
 	"google.golang.org/grpc"
@@ -26,7 +27,10 @@ type Config struct {
 	// auth or TLS, so it must never listen on a public interface by default.
 	Addr string
 	// MetricsAddr serves /metrics; "" disables it.
-	MetricsAddr     string
+	MetricsAddr string
+	// Pprof also serves /debug/pprof/ on the metrics address. Off by
+	// default: profiles reveal internals and cost CPU while collected.
+	Pprof           bool
 	ShutdownTimeout time.Duration // default 10s
 	Broker          broker.Options
 	Logger          *slog.Logger
@@ -103,6 +107,12 @@ func (r *Running) listen(m *metrics.Metrics) error {
 	r.httpLis = hl
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", m.Handler())
+	if r.cfg.Pprof {
+		mux.HandleFunc("/debug/pprof/", pprof.Index)
+		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+		mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+		mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	}
 	r.httpSrv = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := r.httpSrv.Serve(hl); err != nil && !errors.Is(err, http.ErrServerClosed) {
