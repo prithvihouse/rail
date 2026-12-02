@@ -22,7 +22,7 @@ PROTOC_ZIP := protoc-$(PROTOC_VERSION)-$(PROTOC_OS)-$(PROTOC_ARCH).zip
 
 ITER ?= 50
 SEED ?= 1
-FSYNC ?= always
+FSYNC ?= always,batch
 
 .PHONY: build test fuzz proto tools crashtest bench up down ledger-test ledger-crashtest reconcile clean
 
@@ -55,6 +55,12 @@ proto: tools
 		--go_out=api/gen --go_opt=paths=source_relative \
 		--go-grpc_out=api/gen --go-grpc_opt=paths=source_relative \
 		api/proto/rail/v1/broker.proto
+
+# Builds raild with crash points compiled in, then runs the harness.
+crashtest:
+	go build -tags failpoints -o bin/raild-fp ./cmd/raild
+	go build -o bin/crashtest ./cmd/crashtest
+	bin/crashtest -raild bin/raild-fp -iter $(ITER) -seed $(SEED) -fsync $(FSYNC)
 
 clean:
 	rm -rf bin
