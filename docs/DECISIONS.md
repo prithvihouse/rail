@@ -168,3 +168,58 @@ critical section (pick offsets, check byte budget, assign leases). It only
 blocks other calls on the same group, and reads hit the page cache almost
 always. A two-phase design (pick under lock, read, re-lock and validate)
 would be faster under heavy contention but much harder to get right.
+
+## D21. Crash-test harness: fresh data dir per trial, gRPC-only checks
+
+Each trial starts from an empty data directory so trials are independent and
+a failure's data dir can be kept for inspection. The harness checks through
+the public gRPC API, plus reading one checkpoint file from disk (to compare
+"what is on disk" with "what the restarted broker reports"). Trials pick
+their scenario from an RNG seeded with (seed, trial number), so `-start i
+-iter 1` replays the same scenario and parameters (not the same thread
+timing).
+
+## D22. Malformed ledger events are nacked, not acked-and-logged
+
+The spec says malformed events are never acked. Nacking (rather than letting
+the lease expire) sends them to the DLQ after 3 quick attempts instead of 3
+lease timeouts. An operator then sees them in `__dlq.payments~ledger` with
+the original payload and attempt count.
+
+## D23. One transaction and one ack per event
+
+The consumer applies and acks each message individually. Batching several
+events per transaction (and acking them together after commit) would be
+faster, but one event per transaction keeps each event's fate independent: a
+bad event can't roll back good ones, and the commit-then-ack story is
+visible in ten lines of code.
+
+## D24. Settlement events carry `merchant_id: "network"`
+
+Every event must have a `merchant_id`, but a settlement batch comes from the
+card network and covers many merchants. The fixture generator uses the fixed
+value `network`; the ledger ignores `merchant_id` for settlements.
+
+## D25. The fixture generator never makes a merchant balance negative
+
+Refunds that would exceed the merchant's current payable balance are
+dropped while generating. Reconciliation flags a negative merchant balance
+as suspicious, so clean fixtures must never produce one; then the injected
+bank problems are the only findings, which is what the reconciliation test
+asserts.
+
+## D26. Ledger tests run the real `raild` binary
+
+The ledger may talk to Rail only through the public gRPC client. Its tests
+build `raild` (inside the core module's directory, so the broker's
+dependencies never enter `ledger/go.sum`) and run it as a process, exactly
+like production. The ledger crash test runs `raild` with
+`-max-attempts 1000000`: killing the consumer 200 times expires leases over
+and over, and valid events must not be dead-lettered for that.
+
+## D27. Ledger tests isolate themselves in a schema each
+
+Each test creates a random schema (`t_<hex>`), runs migrations into it via
+`search_path`, and drops it at the end. Tests can run in parallel against one
+database, and the append-only triggers never get in the way of cleanup
+(`DROP SCHEMA ... CASCADE` doesn't fire row triggers).

@@ -13,7 +13,7 @@ import (
 // "name:N" crashes on the Nth hit, so the harness can let some work
 // succeed before the crash.
 var (
-	target = ""
+	target       = ""
 	nth    int64 = 1
 	hits   atomic.Int64
 )

@@ -45,3 +45,45 @@ they indexed.
 a `t.Cleanup` stops and waits for workers before the broker closes. The
 test also first failed because abandoned messages were (correctly)
 dead-lettered after 3 attempts; it now sets a high `MaxAttempts`.
+
+## B4. Ledger validation reported the wrong problem for unknown types
+
+**Symptom:** `TestParseEvent/unknown_type` got "fee is only allowed on
+payment.captured" for an event with type `payment.teleported` and a fee.
+
+**Cause:** `Event.validate` checked the fee rule before the type.
+
+**Fix:** validate the type first. Regression: the `unknown type` row of
+`TestParseEvent`.
+
+## B5. Ledger tests pulled Prometheus into the ledger module
+
+**Symptom:** `go build github.com/prithvihouse/rail/cmd/raild` run from the
+ledger module failed with missing `go.sum` entries for Prometheus; adding
+them would have made the ledger module list broker-only dependencies.
+
+**Fix:** the test helper finds the core module's directory with
+`go list -m -f {{.Dir}}` and builds `./cmd/raild` there. Regression: `make
+ledger-test` with a `ledger/go.sum` that has no Prometheus entries.
+
+## B6. Crash-harness defects found while validating the harness
+
+Found before any result was recorded; listed because each would have
+weakened or confused the results:
+
+- The checkpoint workload skipped some messages on every attempt, so they
+  hit max-attempts and were dead-lettered (correct broker behavior). The
+  harness then reported a checkpoint covering a "never acked" offset. Fixed:
+  only first attempts are skipped.
+- With 60 s leases on skipped messages, `committed` stopped moving and the
+  checkpoint failpoint rarely fired (1 of 4 trials). Fixed: 50 ms leases in
+  the crash phase.
+- gRPC's default 1 s reconnect backoff made each trial ~2 s slower. Fixed
+  with a 10 ms base backoff.
+- `ledgercrash` called `CombinedOutput` on a command whose stdout was
+  already redirected. Fixed by using `Run`.
+
+Each harness was also checked against a deliberately broken build: recovery
+that drops the last 20 records (the broker harness reported missing
+acknowledged offsets in the first trial), and a consumer that acks before
+committing (the ledger harness reported missing events).

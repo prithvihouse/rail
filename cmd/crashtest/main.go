@@ -132,7 +132,7 @@ func report(policy string, totals map[string]*tally, took time.Duration) {
 	}
 	sort.Strings(names)
 	fmt.Printf("\nfsync=%s results (%s):\n", policy, took.Round(time.Second))
-	fmt.Println("| scenario | trials | crashed by failpoint | acked publishes checked | unacked records that survived | duplicate DLQ records | trials with violations |")
+	fmt.Println("| scenario | trials | crashed by failpoint | acked publishes | unacked records that survived | duplicate DLQ records | trials with violations |")
 	fmt.Println("|---|---|---|---|---|---|---|")
 	var sum tally
 	for _, n := range names {
