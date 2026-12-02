@@ -24,7 +24,7 @@ ITER ?= 50
 SEED ?= 1
 FSYNC ?= always,batch
 
-.PHONY: build test fuzz proto tools crashtest bench up down ledger-test ledger-crashtest reconcile clean
+.PHONY: build test fuzz proto tools crashtest bench up down ledger-build ledger-test ledger-crashtest reconcile clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -61,6 +61,40 @@ crashtest:
 	go build -tags failpoints -o bin/raild-fp ./cmd/raild
 	go build -o bin/crashtest ./cmd/crashtest
 	bin/crashtest -raild bin/raild-fp -iter $(ITER) -seed $(SEED) -fsync $(FSYNC)
+
+COMPOSE := docker compose -f deploy/docker-compose.yml
+LEDGER_DB ?= postgres://rail:rail@127.0.0.1:55432/ledger?sslmode=disable
+DEMO_ADDR ?= 127.0.0.1:17070
+
+ledger-build:
+	cd ledger && go build -o ../bin/ledger ./cmd/ledger
+
+# Needs Postgres: `make up` first (CI uses a service container).
+ledger-test:
+	cd ledger && go vet ./... && LEDGER_TEST_DATABASE_URL='$(LEDGER_DB)' go test -race ./...
+
+ledger-crashtest:
+	go build -o bin/raild ./cmd/raild
+	cd ledger && go build -tags failpoints -o ../bin/ledger-fp ./cmd/ledger && go build -o ../bin/ledgercrash ./cmd/ledgercrash
+	LEDGER_DATABASE_URL='$(LEDGER_DB)' bin/ledgercrash -raild bin/raild -ledger bin/ledger-fp -iter $(ITER) -seed $(SEED)
+
+# Generate fake events and a bank statement, run them through Rail into
+# the ledger, and print the reconciliation report.
+reconcile: build ledger-build
+	@set -e; dir=$$(mktemp -d); \
+	bin/raild -data $$dir/data -addr $(DEMO_ADDR) -metrics-addr "" -min-free-bytes 0 -fsync batch 2>$$dir/raild.log & \
+	pid=$$!; trap "kill $$pid" EXIT; \
+	bin/ledger gen -seed $(SEED) -out $$dir; \
+	bin/ledger publish -addr $(DEMO_ADDR) -events $$dir/events.jsonl; \
+	bin/ledger migrate -db '$(LEDGER_DB)' -schema recon_$(SEED) -fresh; \
+	bin/ledger consume -addr $(DEMO_ADDR) -db '$(LEDGER_DB)' -schema recon_$(SEED) -idle-exit 2s 2>$$dir/consumer.log; \
+	bin/ledger reconcile -db '$(LEDGER_DB)' -schema recon_$(SEED) -bank $$dir/bank.csv
+
+up:
+	$(COMPOSE) up -d --wait
+
+down:
+	$(COMPOSE) down
 
 clean:
 	rm -rf bin

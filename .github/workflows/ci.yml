@@ -18,3 +18,25 @@ jobs:
         run: make test
       - name: build
         run: make build
+
+  ledger:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:18.1-alpine
+        env:
+          POSTGRES_USER: rail
+          POSTGRES_PASSWORD: rail
+          POSTGRES_DB: ledger
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rail -d ledger"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ledger/go.mod
+      - name: ledger vet and race tests
+        run: make ledger-test LEDGER_DB='postgres://rail:rail@localhost:5432/ledger?sslmode=disable'
