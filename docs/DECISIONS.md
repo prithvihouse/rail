@@ -112,3 +112,59 @@ which makes it a limit rather than a format rule.
 
 Zero is the protobuf default, so a client that forgets the field still gets
 a useful answer (up to 100 messages) rather than an empty one.
+
+## D14. Attempt counts live in memory and reset on restart
+
+`-max-attempts` (default 3) counts deliveries within one broker lifetime.
+After a restart every redelivered message starts again at attempt 1, so a
+poison message can be delivered up to 3 times per restart. Persisting
+attempt counts would need a write per delivery (or per nack), which costs
+far more than the rare extra redeliveries after a crash.
+
+## D15. After a restart, everything from the persisted `committed` is redelivered
+
+Only `committed` is checkpointed, not the out-of-order `acked` set. So a
+message acked above a gap (e.g. 4 acked while 3 was still in flight) is
+delivered again after a restart. This is allowed by at-least-once delivery
+and keeps the checkpoint a fixed 12-byte file.
+
+## D16. Dead-lettering happens lazily inside `Consume`
+
+There is no background goroutine per group. When `Consume` finds an expired
+lease that has reached `-max-attempts`, it marks the entry `dying` (its
+handle is removed, so it can't be acked or redelivered), releases the group
+lock, writes the DLQ envelope and waits for it to be durable, then marks the
+source done. If the DLQ write fails, `dying` is cleared and the next
+`Consume` retries. Trade-off: a group nobody consumes never dead-letters its
+expired messages — but nobody is waiting on that group either.
+
+The DLQ write uses `context.WithoutCancel`, so a consumer that gives up on
+its `Consume` call can't abort a half-done dead-letter move.
+
+## D17. Checkpoint file format
+
+`data/<topic>/groups/<group>.offset` holds `[committed uint64][crc32c
+uint32]`, big-endian, 12 bytes. The CRC turns a torn or edited file into
+"malformed checkpoint" at startup instead of a silently wrong offset.
+Leftover `.tmp` files from a crash before rename are ignored.
+
+## D18. `Ack`/`Nack` on a group that doesn't exist returns `unknown` per handle
+
+Not `NotFound`: from the client's point of view the handles are simply not
+valid in that group, which is exactly what `unknown` means. A missing
+*topic* is still `NotFound`.
+
+## D19. `depth` = durable messages not yet done
+
+`depth = durableEnd - committed - len(acked above committed)`. It counts
+messages that are waiting, leased, or expired, and excludes acked and
+dead-lettered ones. It is exported as the `rail_group_depth` gauge, updated
+by the checkpoint worker each tick.
+
+## D20. `Consume` reads payloads while holding the group lock
+
+Reading records under the group lock keeps the delivery logic in one
+critical section (pick offsets, check byte budget, assign leases). It only
+blocks other calls on the same group, and reads hit the page cache almost
+always. A two-phase design (pick under lock, read, re-lock and validate)
+would be faster under heavy contention but much harder to get right.

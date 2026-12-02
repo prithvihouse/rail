@@ -29,3 +29,19 @@ was called.
 
 **Fix:** `Close` runs its body once (`sync.Once`) and later calls return
 the first result. Regression test: `TestCloseTwice`.
+
+## B3. Concurrent-lease test raced with its own workers
+
+**Symptom:** `TestOneValidLeaseUnderConcurrentConsumers` failed with "no
+stats for t/g" (and once panicked with index out of range in a worker).
+
+**Cause:** two test bugs. (1) The main goroutine looked the group up before
+any worker had called `Consume`, so it didn't exist yet. (2) When the main
+goroutine failed, the broker was closed by cleanup while workers were still
+running; their `Ack` calls returned an error and a nil result slice, which
+they indexed.
+
+**Fix:** create the group before starting workers; workers check errors;
+a `t.Cleanup` stops and waits for workers before the broker closes. The
+test also first failed because abandoned messages were (correctly)
+dead-lettered after 3 attempts; it now sets a high `MaxAttempts`.
