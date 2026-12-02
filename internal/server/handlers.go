@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"errors"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -39,6 +40,53 @@ func (h *handlers) Read(ctx context.Context, req *railv1.ReadRequest) (*railv1.R
 		out[i] = &railv1.Record{Offset: r.Offset, TimestampUnixNano: r.Timestamp, Payload: r.Payload}
 	}
 	return &railv1.ReadResponse{Records: out}, nil
+}
+
+func (h *handlers) Consume(ctx context.Context, req *railv1.ConsumeRequest) (*railv1.ConsumeResponse, error) {
+	lease := time.Duration(req.GetLeaseMs()) * time.Millisecond
+	msgs, err := h.b.Consume(ctx, req.GetTopic(), req.GetGroup(), int(req.GetMaxMessages()), lease)
+	if err != nil {
+		return nil, toStatus(err)
+	}
+	out := make([]*railv1.Message, len(msgs))
+	for i, m := range msgs {
+		out[i] = &railv1.Message{
+			Offset: m.Offset, TimestampUnixNano: m.Timestamp, Attempt: uint32(m.Attempt),
+			ReceiptHandle: m.Handle, Payload: m.Payload,
+		}
+	}
+	return &railv1.ConsumeResponse{Messages: out}, nil
+}
+
+func (h *handlers) Ack(ctx context.Context, req *railv1.AckRequest) (*railv1.AckResponse, error) {
+	res, err := h.b.Ack(req.GetTopic(), req.GetGroup(), req.GetReceiptHandles())
+	if err != nil {
+		return nil, toStatus(err)
+	}
+	return &railv1.AckResponse{Results: toResults(res)}, nil
+}
+
+func (h *handlers) Nack(ctx context.Context, req *railv1.NackRequest) (*railv1.NackResponse, error) {
+	res, err := h.b.Nack(req.GetTopic(), req.GetGroup(), req.GetReceiptHandles())
+	if err != nil {
+		return nil, toStatus(err)
+	}
+	return &railv1.NackResponse{Results: toResults(res)}, nil
+}
+
+func toResults(res []broker.HandleResult) []railv1.HandleResult {
+	out := make([]railv1.HandleResult, len(res))
+	for i, r := range res {
+		switch r {
+		case broker.HandleOK:
+			out[i] = railv1.HandleResult_HANDLE_RESULT_OK
+		case broker.HandleExpired:
+			out[i] = railv1.HandleResult_HANDLE_RESULT_EXPIRED
+		default:
+			out[i] = railv1.HandleResult_HANDLE_RESULT_UNKNOWN
+		}
+	}
+	return out
 }
 
 func (h *handlers) Stats(ctx context.Context, _ *railv1.StatsRequest) (*railv1.StatsResponse, error) {

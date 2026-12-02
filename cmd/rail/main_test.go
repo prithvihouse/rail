@@ -34,6 +34,18 @@ func TestPublishThenReadEndToEnd(t *testing.T) {
 	if got := cli("", "stats"); !strings.Contains(got, "topic orders\tdurable_end=2") {
 		t.Fatalf("stats output %q", got)
 	}
+
+	consumed := strings.Split(strings.TrimSpace(cli("", "consume", "-topic", "orders", "-group", "g", "-max", "1")), "\t")
+	if len(consumed) != 4 || consumed[0] != "0" || !strings.HasPrefix(consumed[2], "handle=") {
+		t.Fatalf("consume output %q", consumed)
+	}
+	handle := strings.TrimPrefix(consumed[2], "handle=")
+	if got := cli("", "ack", "-topic", "orders", "-group", "g", handle); got != handle+"\tok\n" {
+		t.Fatalf("ack output %q", got)
+	}
+	if got := cli("", "ack", "-topic", "orders", "-group", "g", handle); got != handle+"\tunknown\n" {
+		t.Fatalf("second ack output %q", got)
+	}
 }
 
 func TestCLIErrors(t *testing.T) {
