@@ -223,3 +223,62 @@ Each test creates a random schema (`t_<hex>`), runs migrations into it via
 `search_path`, and drops it at the end. Tests can run in parallel against one
 database, and the append-only triggers never get in the way of cleanup
 (`DROP SCHEMA ... CASCADE` doesn't fire row triggers).
+
+## D28. Benchmark design
+
+- **Closed loop**: each producer sends its next publish only after the
+  previous one returned. Open-loop load is out of scope.
+- **Fresh broker per run**: every repetition starts a new `raild` (or flushes
+  Redis) so earlier runs' data and page cache state don't carry over.
+- **Consumers**: 4 consumer goroutines, batches of up to 100, acking each
+  batch. Rail has no long polling, so an empty Consume sleeps 1 ms before
+  retrying; Redis uses `XREADGROUP ... BLOCK 100`.
+- **Payloads**: fixture payment events (JSON) padded or cut to 128 B / 1 KiB.
+  The first 8 bytes carry the send time, for end-to-end latency.
+- **What is counted**: only operations that both start and finish inside the
+  30 s window; end-to-end latency only for messages sent inside it.
+- **Median of 5** for each metric independently (so a row's p99 and its
+  throughput may come from different repetitions).
+- **Redis runs in Docker** (the compose service), Rail runs natively. On
+  macOS, Docker runs a Linux VM, and an fsync inside it goes to the VM's
+  virtual disk. We can't verify that it reaches the SSD with the same
+  guarantee as Rail's `F_FULLFSYNC`, so "matched durability" is matched in
+  configuration, not proven on this machine. RESULTS.md says so, and also
+  reports a same-VM run of both systems (each with its bench client in a
+  container next to it) so the comparison can be read like for like.
+
+## D29. `-pprof` is off by default and shares the metrics listener
+
+Profiling endpoints expose internals and cost CPU while a profile is taken.
+They are only mounted when `-pprof` is given, and only on the metrics address
+(127.0.0.1 by default), so no new port is opened.
+
+## D30. Docker image: distroless, non-root, 0.0.0.0 inside the container only
+
+The image is built with `CGO_ENABLED=0` and runs on
+`distroless/static:nonroot`. Inside a container, `raild` must listen on
+`0.0.0.0` for Docker's port forwarding to reach it; compose publishes the
+ports on `127.0.0.1` only.
+
+## D31. The group-commit timer starts when a record is waiting
+
+The batch flusher sleeps until a record is written, then waits
+`-batch-interval` (or until `-batch-size` records wait) and fsyncs. Records
+written during an fsync wait for the next cycle, so with a closed-loop load a
+cycle is interval + fsync time (≈ 8.4 ms on the test Mac), and `batch` comes
+out slower than `always` there (RESULTS.md).
+
+Alternative not chosen: start the next interval when the previous fsync
+*started*, so cycles are max(interval, fsync time). That would recover most
+of the 5 ms, but the current form is the simplest reading of "sync every
+batch-interval", is easy to reason about, and the benchmark already shows
+the trade-off clearly. Users who want lower latency can use `always`, which
+shares fsyncs among concurrent publishers (after BUGS.md B7), or a smaller
+`-batch-interval`.
+
+## D32. The `never` write-syscall ceiling is documented, not fixed
+
+Under `never`, each record is one `write(2)` under the log mutex (~9 µs on
+APFS), which caps throughput near 100k records/s. Coalescing writes would
+raise it, but `never` is a benchmark-only, unsafe policy and the change would
+complicate the storage code the owner reads line by line.

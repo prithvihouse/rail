@@ -116,3 +116,21 @@ warm-up, 30 s runs, median of 3):
 | 1 | 341 | 346 | 2.99 ms | 2.99 ms | 6.87 ms | 6.31 ms |
 | 16 | 431 | 2673 | 41.00 ms | 5.91 ms | 56.25 ms | 13.00 ms |
 | 64 | 653 | 8922 | 101.34 ms | 6.87 ms | 185.15 ms | 15.01 ms |
+
+## B8. Redis was OOM-killed during the in-network benchmark
+
+**Symptom:** the Redis Streams benchmark run from a container on the compose
+network stopped after one `off` row with `lookup redis: no such host`;
+`docker inspect` showed the Redis container `OOMKilled=true`, exit 137.
+
+**Cause:** Redis keeps the entire stream in memory. Without Docker's
+port-forwarding overhead, `off` mode published fast enough to fill the
+Docker VM's 3.8 GiB within a 35 s run (the benchmark never trims, to match
+Rail, which keeps everything on disk).
+
+**Fix:** `bench -redis-maxlen N` trims the stream approximately
+(`XADD MAXLEN ~ N`). Off by default, so `make bench` is unchanged; the
+in-network `off` run used `-redis-maxlen 200000` (~200 MiB of 1 KiB
+payloads), far more than the consumer backlog, so no unconsumed entry is
+trimmed. RESULTS.md marks which runs were trimmed. No regression test: this
+is a benchmark configuration limit, not a code path in Rail.

@@ -25,6 +25,7 @@ func main() {
 	raild := flag.String("raild", "bin/raild", "raild binary")
 	addr := flag.String("addr", "127.0.0.1:17171", "address for the raild the bench starts")
 	redisAddr := flag.String("redis", "127.0.0.1:56379", "Redis address")
+	redisMaxLen := flag.Int64("redis-maxlen", 0, "trim the Redis stream to about this many entries (0 = never trim)")
 	durabilities := flag.String("durability", "", "comma list: Rail fsync policies (default always,batch,never) or Redis modes (default aof-always,off)")
 	producers := flag.String("producers", "1,16,64", "comma list of producer counts")
 	sizes := flag.String("payloads", "128,1024", "comma list of payload sizes in bytes")
@@ -47,7 +48,7 @@ func main() {
 	if d == "" {
 		d = map[string]string{"rail": "always,batch,never", "redis": "aof-always,off"}[*target]
 	}
-	m := matrix{target: *target, raild: *raild, addr: *addr, redis: *redisAddr, reps: *reps, out: *out, pprof: *pprof,
+	m := matrix{target: *target, raild: *raild, addr: *addr, redis: *redisAddr, redisMaxLen: *redisMaxLen, reps: *reps, out: *out, pprof: *pprof,
 		cfg: loadConfig{Consumers: *consumers, Warmup: *warmup, Duration: *duration}}
 	if err := m.run(strings.Split(d, ","), ints(*producers), ints(*sizes)); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -58,6 +59,7 @@ func main() {
 type matrix struct {
 	target, raild, addr, redis, out string
 	reps                            int
+	redisMaxLen                     int64
 	pprof                           bool
 	cfg                             loadConfig
 }
@@ -72,7 +74,7 @@ type row struct {
 func (m matrix) run(durabilities []string, producers, sizes []int) error {
 	fmt.Printf("target=%s reps=%d warmup=%s duration=%s consumers=%d\n", m.target, m.reps, m.cfg.Warmup, m.cfg.Duration, m.cfg.Consumers)
 	if m.target == "redis" {
-		fmt.Printf("redis version %s at %s\n", redisVersion(m.redis), m.redis)
+		fmt.Printf("redis version %s at %s, stream maxlen %d (0 = untrimmed)\n", redisVersion(m.redis), m.redis, m.redisMaxLen)
 	}
 	fmt.Println("| system | durability | producers | payload | publish msg/s | consume msg/s | publish p50 | p95 | p99 | e2e p99 | errors |")
 	fmt.Println("|---|---|---|---|---|---|---|---|---|---|---|")
@@ -102,7 +104,7 @@ func (m matrix) once(durability string, producers, size int) (result, error) {
 	var c client
 	var err error
 	if m.target == "redis" {
-		c, err = startRedis(m.redis, durability)
+		c, err = startRedis(m.redis, durability, m.redisMaxLen)
 	} else {
 		var extra []string
 		if m.pprof {

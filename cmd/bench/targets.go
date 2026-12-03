@@ -96,6 +96,10 @@ func noAck(context.Context) error { return nil }
 // redisClient uses Redis Streams: XADD / XREADGROUP / XACK.
 type redisClient struct {
 	r *redis.Client
+	// maxLen > 0 trims the stream approximately (XADD MAXLEN ~ n), because
+	// Redis keeps the whole stream in memory and a long fast run can exhaust
+	// it. 0 keeps everything, like Rail.
+	maxLen int64
 }
 
 const stream = "bench"
@@ -107,7 +111,7 @@ var redisModes = map[string][]string{
 	"off":          {"appendonly", "no", "save", ""},
 }
 
-func startRedis(addr, mode string) (*redisClient, error) {
+func startRedis(addr, mode string, maxLen int64) (*redisClient, error) {
 	r := redis.NewClient(&redis.Options{Addr: addr, PoolSize: 256})
 	ctx := context.Background()
 	if err := r.FlushAll(ctx).Err(); err != nil {
@@ -136,11 +140,11 @@ func startRedis(addr, mode string) (*redisClient, error) {
 	if err := r.XGroupCreateMkStream(ctx, stream, benchGroup, "$").Err(); err != nil {
 		return nil, err
 	}
-	return &redisClient{r: r}, nil
+	return &redisClient{r: r, maxLen: maxLen}, nil
 }
 
 func (c *redisClient) Publish(ctx context.Context, p []byte) error {
-	return c.r.XAdd(ctx, &redis.XAddArgs{Stream: stream, Values: []any{"p", p}}).Err()
+	return c.r.XAdd(ctx, &redis.XAddArgs{Stream: stream, Values: []any{"p", p}, MaxLen: c.maxLen, Approx: c.maxLen > 0}).Err()
 }
 
 func (c *redisClient) Consume(ctx context.Context, consumer int) ([][]byte, func(context.Context) error, error) {
