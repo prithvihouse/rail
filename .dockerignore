@@ -1,0 +1,5 @@
+bin/
+data/
+.tools/
+.git/
+*.prof

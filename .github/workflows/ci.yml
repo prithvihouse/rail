@@ -18,6 +18,12 @@ jobs:
         run: make test
       - name: build
         run: make build
+      - name: fuzz storage (30s per target)
+        run: make fuzz
+      - name: short crash test (process-crash trials)
+        run: make crashtest ITER=50 SEED=${{ github.run_number }}
+      - name: docker image builds
+        run: docker build -f deploy/Dockerfile -t rail:ci .
 
   ledger:
     runs-on: ubuntu-24.04
