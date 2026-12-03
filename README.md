@@ -240,6 +240,3 @@ docs/               DESIGN, DECISIONS, BUGS, RESULTS
 - [docs/BUGS.md](docs/BUGS.md): real bugs found while building, with
   regression tests.
 
-## License
-
-MIT. All data in this repository is generated and fake.
