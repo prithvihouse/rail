@@ -78,7 +78,7 @@ instead of a corrupted payload handed to a consumer.
 
 ## D9. Metric names carry a `rail_` prefix
 
-The spec lists `published_total`, `fsync_duration` and so on. They are
+The design lists `published_total`, `fsync_duration` and so on. They are
 exported as `rail_published_total`, `rail_fsync_duration_seconds`, etc.
 A namespace prefix is the Prometheus convention and avoids clashing with
 other exporters scraped by the same Prometheus. Durations are in seconds,
@@ -92,7 +92,7 @@ at most `topics × groups per topic` of them.
 
 ## D11. An oversized payload is `ResourceExhausted`, not `InvalidArgument`
 
-The spec lists the max payload as a limit, and every publish-side limit
+The design lists the max payload as a limit, and every publish-side limit
 returns `ResourceExhausted`. The size is also configurable (`-max-payload`),
 which makes it a limit rather than a format rule.
 
@@ -181,7 +181,7 @@ timing).
 
 ## D22. Malformed ledger events are nacked, not acked-and-logged
 
-The spec says malformed events are never acked. Nacking (rather than letting
+The design says malformed events are never acked. Nacking (rather than letting
 the lease expire) sends them to the DLQ after 3 quick attempts instead of 3
 lease timeouts. An operator then sees them in `__dlq.payments~ledger` with
 the original payload and attempt count.
@@ -281,4 +281,4 @@ shares fsyncs among concurrent publishers (after BUGS.md B7), or a smaller
 Under `never`, each record is one `write(2)` under the log mutex (~9 µs on
 APFS), which caps throughput near 100k records/s. Coalescing writes would
 raise it, but `never` is a benchmark-only, unsafe policy and the change would
-complicate the storage code the owner reads line by line.
+complicate the storage code.

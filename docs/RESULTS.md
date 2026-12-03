@@ -15,7 +15,7 @@ and settings it was measured with.
 | Go | go1.27.4 darwin/arm64 |
 | fsync on macOS | Go's `File.Sync` calls `fcntl(F_FULLFSYNC)`, which also flushes the drive's write cache. It is much slower than `fsync(2)` on Linux; numbers here are not comparable with Linux numbers. |
 
-## Broker crash tests (Phase 4)
+## Broker crash tests
 
 **These are process-crash trials** (SIGKILL, or a failpoint calling
 `os.Exit(137)`). A killed process leaves the OS page cache intact, so these
@@ -97,7 +97,7 @@ What this shows and doesn't:
   are much faster without fsync, so more messages reach the DLQ before the
   crash.
 
-## Ledger crash test (Phase 5)
+## Ledger crash test
 
 **Process-crash trials** of the ledger *consumer* (`raild` and PostgreSQL
 keep running). Not evidence about power loss.
@@ -119,7 +119,7 @@ its ack, 104 times by SIGKILL at a random moment) while 619 messages flowed,
 was processed exactly once, the 291 journal entries matched an independent
 recomputation from the generated events, and debits equalled credits.
 
-## Reconciliation demo (Phase 5)
+## Reconciliation demo
 
 Command: `make reconcile SEED=42` (generator defaults: 5 merchants, 3 days,
 100 payments/day, one missing bank line, one duplicated bank line, one wrong
@@ -141,7 +141,7 @@ negative merchant balances: 0
 
 The report found exactly the three injected problems and nothing else.
 
-## Benchmarks (Phase 6)
+## Benchmarks
 
 All numbers come from `make bench` (raw per-run results were written to
 `bench-out/raw.jsonl`, which is not committed). Environment as at the top of
@@ -414,6 +414,6 @@ At 64 producers: **653 → 8,922 msgs/s (13.7×)**, p50 101 ms → 6.9 ms.
 **`fsync=batch`, 64 producers, 1 KiB.** From `/metrics` during the run:
 2,286 fsyncs averaging 3.4 ms, 63.3 records per fsync (all 64 producers).
 Throughput ≈ 63 records / (5 ms timer + 3.4 ms fsync) ≈ 7.5k msgs/s, matching
-the measured 7,090. Not changed: the spec defines the interval; a shorter
+the measured 7,090. Not changed: the design defines the interval; a shorter
 `-batch-interval` or starting the timer when the previous fsync starts would
 remove most of the 5 ms (DECISIONS D31).
