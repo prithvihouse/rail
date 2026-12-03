@@ -90,7 +90,7 @@ committing (the ledger harness reported missing events).
 
 ## B7. `fsync=always` made every publisher wait in a queue of fsyncs
 
-**Found by:** the Phase 6 profiling pass. With 64 producers and 1 KiB
+**Found by:** the profiling pass. With 64 producers and 1 KiB
 payloads, `always` reached only 653 msgs/s with a 101 ms p50 publish latency,
 while end-to-end latency (publish → consume) was only 18 ms at p99: records
 became durable quickly, but publishers heard about it late.
