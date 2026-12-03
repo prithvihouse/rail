@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -191,7 +192,7 @@ func (l *Log) Append(ctx context.Context, payload []byte) (uint64, error) {
 	case Never:
 		return off, nil
 	case Always:
-		l.flush()
+		l.flush(off + 1)
 	}
 	if err := l.waitDurable(ctx, off); err != nil {
 		return 0, err
@@ -260,12 +261,17 @@ func (l *Log) waitDurable(ctx context.Context, off uint64) error {
 // flush fsyncs everything appended so far and advances durableEnd to the
 // boundary captured before the fsync started. Records appended during the
 // fsync are left for the next flush.
-func (l *Log) flush() {
+//
+// need is the exclusive end the caller waits for. If another flush already
+// made it durable while the caller queued on syncMu, there is nothing to do:
+// fsyncing anyway would make every queued appender pay for an fsync of other
+// appenders' records (see BUGS.md B7).
+func (l *Log) flush(need uint64) {
 	l.syncMu.Lock()
 	defer l.syncMu.Unlock()
 
 	l.mu.Lock()
-	if l.failed != nil || l.durableEnd == l.appendedEnd {
+	if l.failed != nil || l.durableEnd >= need || l.durableEnd == l.appendedEnd {
 		l.mu.Unlock()
 		return
 	}
@@ -312,7 +318,7 @@ func (l *Log) runFlusher() {
 		case <-l.full:
 			t.Stop()
 		}
-		l.flush()
+		l.flush(math.MaxUint64)
 	}
 }
 
@@ -428,7 +434,7 @@ func (l *Log) Close(ctx context.Context) error {
 
 	if l.opts.Policy != Never {
 		done := make(chan struct{})
-		go func() { l.flush(); close(done) }()
+		go func() { l.flush(math.MaxUint64); close(done) }()
 		select {
 		case <-done:
 		case <-ctx.Done():

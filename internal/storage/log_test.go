@@ -357,3 +357,57 @@ func TestParsePolicy(t *testing.T) {
 		t.Fatal("ParsePolicy accepted junk")
 	}
 }
+
+// Regression test for B7: under Always, an appender whose record another
+// flush already made durable must not fsync again.
+func TestFlushSkipsWhenAlreadyDurable(t *testing.T) {
+	l, ff, _ := openFault(t, t.TempDir(), Options{Policy: Always})
+	if _, err := l.Append(context.Background(), []byte("a")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.write([]byte("b")); err != nil { // appended, not yet durable
+		t.Fatal(err)
+	}
+	tests := []struct {
+		need      uint64
+		wantSyncs int64
+	}{
+		{need: 1, wantSyncs: 0}, // record 0 is already durable
+		{need: 2, wantSyncs: 1}, // record 1 is not
+		{need: 2, wantSyncs: 0}, // now it is
+	}
+	for _, tc := range tests {
+		before := ff.syncs.Load()
+		l.flush(tc.need)
+		if got := ff.syncs.Load() - before; got != tc.wantSyncs {
+			t.Fatalf("flush(%d): %d fsyncs, want %d", tc.need, got, tc.wantSyncs)
+		}
+	}
+}
+
+// Concurrent appenders under Always must share fsyncs (group commit), not
+// each pay for one.
+func TestAlwaysSharesFsyncs(t *testing.T) {
+	l, ff, _ := openFault(t, t.TempDir(), Options{Policy: Always})
+	ff.setSync(func() error { time.Sleep(time.Millisecond); return nil })
+	const writers, each = 32, 20
+	var wg sync.WaitGroup
+	for w := 0; w < writers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < each; i++ {
+				if _, err := l.Append(context.Background(), []byte("x")); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	// Each fsync should cover many waiting writers. Before the fix this was
+	// close to one fsync per append.
+	if syncs := ff.syncs.Load(); syncs > writers*each/4 {
+		t.Fatalf("%d fsyncs for %d appends, want <= %d", syncs, writers*each, writers*each/4)
+	}
+}

@@ -87,3 +87,32 @@ Each harness was also checked against a deliberately broken build: recovery
 that drops the last 20 records (the broker harness reported missing
 acknowledged offsets in the first trial), and a consumer that acks before
 committing (the ledger harness reported missing events).
+
+## B7. `fsync=always` made every publisher wait in a queue of fsyncs
+
+**Found by:** the Phase 6 profiling pass. With 64 producers and 1 KiB
+payloads, `always` reached only 653 msgs/s with a 101 ms p50 publish latency,
+while end-to-end latency (publish → consume) was only 18 ms at p99: records
+became durable quickly, but publishers heard about it late.
+
+**Cause:** under `always`, every `Append` called `flush()`, which queues on
+`syncMu`. When an appender finally got the lock, its own record had usually
+been made durable by an earlier flush, but if *any* newer record was waiting,
+it fsynced again. So each publisher waited behind roughly one fsync per
+queued publisher, and nearly every append cost an fsync (607 fsyncs for 640
+appends in the regression test).
+
+**Fix:** `flush(need)` takes the exclusive end the caller is waiting for and
+returns at once if `durableEnd >= need`. Concurrent appenders now share
+fsyncs (natural group commit). Regression tests:
+`TestFlushSkipsWhenAlreadyDurable`, `TestAlwaysSharesFsyncs`; both fail on
+the old code.
+
+**Before/after** (macOS, Apple M2, APFS; 1 KiB payloads, 4 consumers, 5 s
+warm-up, 30 s runs, median of 3):
+
+| producers | before msgs/s | after msgs/s | before p50 | after p50 | before p99 | after p99 |
+|---|---|---|---|---|---|---|
+| 1 | 341 | 346 | 2.99 ms | 2.99 ms | 6.87 ms | 6.31 ms |
+| 16 | 431 | 2673 | 41.00 ms | 5.91 ms | 56.25 ms | 13.00 ms |
+| 64 | 653 | 8922 | 101.34 ms | 6.87 ms | 185.15 ms | 15.01 ms |
